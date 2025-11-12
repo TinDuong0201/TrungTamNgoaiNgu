@@ -358,11 +358,14 @@ namespace QuanLyTTNgoaiNgu.Controllers
         // GET: /HocVien/Debt
         public async Task<IActionResult> Debt()
         {
-            // 1. Tìm Học viên hiện tại
+            // 1. Tìm Học viên hiện tại (với TAIKHOAN kèm)
             var username = User.FindFirstValue(ClaimTypes.Name);
             var hv = await _context.HOCVIEN
+                .Include(h => h.TAIKHOAN)
                 .FirstOrDefaultAsync(h => h.TAIKHOAN.TenDangNhap == username);
-            if (hv == null) return RedirectToAction("Index", "Home");
+
+            if (hv == null)
+                return RedirectToAction("Index", "Home");
 
             // 2. Lấy danh sách HOCPHI kèm PHIEUDANGKY → LOPHOC → KHOAHOC
             var list = await _context.HOCPHI
@@ -384,8 +387,9 @@ namespace QuanLyTTNgoaiNgu.Controllers
             return View(new DebtViewModel { Items = list });
         }
 
+        // POST: /HocVien/PayDebt
         [HttpPost, ValidateAntiForgeryToken]
-        public async Task<IActionResult> PayDebt(int[] selectedIds, Dictionary<int, double> soTienNhap)
+        public async Task<IActionResult> PayDebt(int[] selectedIds)
         {
             if (selectedIds == null || selectedIds.Length == 0)
             {
@@ -393,32 +397,54 @@ namespace QuanLyTTNgoaiNgu.Controllers
                 return RedirectToAction(nameof(Debt));
             }
 
-            var today = DateTime.Now;
+            // Xác nhận học viên đang đăng nhập
+            var username = User.FindFirstValue(ClaimTypes.Name);
+            var hv = await _context.HOCVIEN
+                .Include(h => h.TAIKHOAN)
+                .FirstOrDefaultAsync(h => h.TAIKHOAN.TenDangNhap == username);
+
+            if (hv == null)
+                return RedirectToAction("Index", "Home");
+
+            // Lấy các khoản học phí thuộc học viên và trong danh sách đã chọn
             var items = await _context.HOCPHI
                 .Include(hp => hp.PHIEUDANGKY)
                     .ThenInclude(p => p.LOPHOC)
                         .ThenInclude(l => l.KHOAHOC)
-                .Where(hp => selectedIds.Contains(hp.MaHocPhi))
+                .Where(hp => selectedIds.Contains(hp.MaHocPhi)
+                             && hp.PHIEUDANGKY.MaHocVien == hv.MaHocVien)
                 .ToListAsync();
 
             var errors = new List<string>();
             int successCount = 0;
+            var today = DateTime.Now;
 
+            // Xử lý từng khoản: dùng MucHocPhi từ DB, cập nhật trạng thái & ngày nộp
             foreach (var hp in items)
             {
                 var mucHocPhi = hp.PHIEUDANGKY?.LOPHOC?.KHOAHOC?.MucHocPhi ?? 0;
-                if (!soTienNhap.TryGetValue(hp.MaHocPhi, out var soTien) || soTien != mucHocPhi)
+
+                if (hp.TrangThai)
                 {
-                    errors.Add($"Khoản học phí {hp.MaHocPhi} không hợp lệ (yêu cầu {mucHocPhi:N0} VND).");
+                    errors.Add($"Khoản học phí (ID={hp.MaHocPhi}) đã được nộp trước đó.");
                     continue;
                 }
 
+                if (mucHocPhi <= 0)
+                {
+                    errors.Add($"Khoản học phí (ID={hp.MaHocPhi}) có số tiền không hợp lệ.");
+                    continue;
+                }
+
+                // Ghi nhận là đã nộp (ở đây giả định người dùng nộp đủ; nếu cần ghi chi tiết số tiền, tạo bảng PHIEUTHANHTOAN)
                 hp.TrangThai = true;
                 hp.NgayNop = today;
                 successCount++;
             }
 
-            await _context.SaveChangesAsync();
+            // Lưu thay đổi (nếu có)
+            if (successCount > 0)
+                await _context.SaveChangesAsync();
 
             if (successCount > 0)
                 TempData["DebtSuccess"] = $"Đã thanh toán thành công {successCount} khoản.";
