@@ -52,26 +52,90 @@ namespace QuanLyTTNgoaiNgu.Controllers
         // GET: THOIKHOABIEUx/Create
         public IActionResult Create()
         {
+            var lopList = _context.LOPHOC
+                .Select(l => new
+                {
+                    l.MaLopHoc,
+                    l.TenLopHoc,
+                    NgayBatDau = l.NgayBatDau > DateTime.MinValue ? l.NgayBatDau.ToString("yyyy-MM-dd") : "",
+                    NgayKetThuc = l.NgayKetThuc > DateTime.MinValue ? l.NgayKetThuc.ToString("yyyy-MM-dd") : ""
+                })
+                .ToList();
+
+            ViewBag.LOPHOCList = lopList;
             ViewData["MaLopHoc"] = new SelectList(_context.LOPHOC, "MaLopHoc", "TenLopHoc");
             return View();
         }
 
+
         // POST: THOIKHOABIEUx/Create
-        // To protect from overposting attacks, enable the specific properties you want to bind to.
-        // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([Bind("MaLichHoc,CaHoc,NgayHoc,MaLopHoc")] THOIKHOABIEU tHOIKHOABIEU)
+        public async Task<IActionResult> Create(
+            int MaLopHoc,
+            string NgayHoc,
+            List<string> SelectedCaHoc,
+            string action)
         {
+            if (!DateTime.TryParse(NgayHoc, out var ngayHocParsed))
+            {
+                ModelState.AddModelError("NgayHoc", "Ngày học không hợp lệ");
+            }
+
+            if (SelectedCaHoc == null || !SelectedCaHoc.Any())
+            {
+                ModelState.AddModelError("SelectedCaHoc", "Vui lòng chọn ít nhất một ca học.");
+            }
+
             if (ModelState.IsValid)
             {
-                _context.Add(tHOIKHOABIEU);
-                await _context.SaveChangesAsync();
-                return RedirectToAction(nameof(Index));
+                try
+                {
+                    foreach (var ca in SelectedCaHoc)
+                    {
+                        var newLich = new THOIKHOABIEU
+                        {
+                            MaLopHoc = MaLopHoc,
+                            NgayHoc = ngayHocParsed,
+                            CaHoc = ca
+                        };
+                        _context.Add(newLich);
+                    }
+
+                    await _context.SaveChangesAsync();
+
+                    if (action == "Lưu và thêm tiếp")
+                    {
+                        ModelState.Clear();
+
+                        ViewData["MaLopHoc"] = new SelectList(_context.LOPHOC, "MaLopHoc", "TenLopHoc", MaLopHoc);
+
+                        // Trả View, giữ lớp và ngày
+                        ViewBag.SelectedCaHoc = new List<string>(); // checkbox chưa chọn lại
+                        return View(new THOIKHOABIEU
+                        {
+                            MaLopHoc = MaLopHoc,
+                            NgayHoc = ngayHocParsed
+                        });
+                    }
+
+                    return RedirectToAction(nameof(Index));
+                }
+                catch (DbUpdateException ex)
+                {
+                    ModelState.AddModelError("", "Lỗi khi lưu dữ liệu: " + ex.Message);
+                }
             }
-            ViewData["MaLopHoc"] = new SelectList(_context.LOPHOC, "MaLopHoc", "TenLopHoc", tHOIKHOABIEU.MaLopHoc);
-            return View(tHOIKHOABIEU);
+
+            ViewData["MaLopHoc"] = new SelectList(_context.LOPHOC, "MaLopHoc", "TenLopHoc", MaLopHoc);
+            ViewBag.SelectedCaHoc = SelectedCaHoc ?? new List<string>();
+            return View(new THOIKHOABIEU
+            {
+                MaLopHoc = MaLopHoc,
+                NgayHoc = DateTime.TryParse(NgayHoc, out var nh) ? nh : DateTime.Now
+            });
         }
+
 
         // GET: THOIKHOABIEUx/Edit/5
         public async Task<IActionResult> Edit(int? id)

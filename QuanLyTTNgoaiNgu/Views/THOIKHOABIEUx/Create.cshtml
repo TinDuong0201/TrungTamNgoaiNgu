@@ -15,12 +15,12 @@
         }
 
         .form-container {
-            max-width: 500px;
-            margin: 40px auto;
-            padding: 30px;
+            max-width: 600px;
+            margin: 30px auto;
+            padding: 24px;
             background: #f8f9fa;
-            border-radius: 15px;
-            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.06);
         }
 
         label {
@@ -41,25 +41,31 @@
                 background-color: #457b9d;
             }
 
+        .btn-secondary {
+            background-color: #6c757d;
+            color: white;
+            padding: 10px 14px;
+            border-radius: 8px;
+            border: none;
+        }
+
+            .btn-secondary:hover {
+                background-color: #5a6268;
+            }
+
         .back-button {
             display: inline-block;
             margin-top: 20px;
-            text-align: center;
-            background-color: #e9ecef;
+            background: #e9ecef;
             color: #1d3557;
-            padding: 10px 20px;
+            padding: 8px 16px;
             border-radius: 8px;
             text-decoration: none;
             font-weight: bold;
-            transition: background-color 0.3s ease;
         }
 
-            .back-button:hover {
-                background-color: #d1dce5;
-            }
-
         .form-group {
-            margin-bottom: 20px;
+            margin-bottom: 18px;
         }
 
         .text-danger {
@@ -71,28 +77,64 @@
 <h1>Thêm thời khóa biểu</h1>
 
 <div class="form-container">
-    <form asp-action="Create">
+    <form asp-action="Create" method="post">
+        @Html.AntiForgeryToken()
+
         <div asp-validation-summary="ModelOnly" class="text-danger"></div>
 
+        <!-- 1. Chọn lớp -->
         <div class="form-group">
-            <label asp-for="CaHoc" class="control-label"></label>
-            <input asp-for="CaHoc" class="form-control" />
-            <span asp-validation-for="CaHoc" class="text-danger"></span>
+            <label for="MaLopHoc">Chọn lớp</label>
+            <select asp-for="MaLopHoc" class="form-control" id="MaLopHoc" name="MaLopHoc">
+                <option value="">-- Chọn lớp --</option>
+                @if (ViewBag.LOPHOCList != null)
+                {
+                    foreach (var lop in ViewBag.LOPHOCList)
+                    {
+                        <option value="@lop.MaLopHoc" data-start="@lop.NgayBatDau" data-end="@lop.NgayKetThuc">
+                            @lop.TenLopHoc
+                        </option>
+                    }
+                }
+            </select>
+            <span asp-validation-for="MaLopHoc" class="text-danger"></span>
         </div>
 
+        <!-- 2. Chọn ngày (bị disable cho tới khi chọn lớp) -->
         <div class="form-group">
-            <label asp-for="NgayHoc" class="control-label"></label>
-            <input asp-for="NgayHoc" type="date" class="form-control" />
+            <label for="NgayHoc">Chọn ngày học</label>
+            <input asp-for="NgayHoc" type="date" class="form-control" id="NgayHoc" name="NgayHoc" disabled />
             <span asp-validation-for="NgayHoc" class="text-danger"></span>
         </div>
 
-        <div class="form-group">
-            <label asp-for="MaLopHoc" class="control-label"></label>
-            <select asp-for="MaLopHoc" class="form-control" asp-items="ViewBag.MaLopHoc"></select>
+        <!-- 3. Chọn ca học (ẩn cho tới khi đã chọn ngày) -->
+        <div class="form-group" id="CaHocContainer" style="display:none;">
+            <label class="control-label">Chọn ca học</label><br />
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="SelectedCaHoc" value="1-3" id="ca1" />
+                <label class="form-check-label" for="ca1">1-3 (7h-9h)</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="SelectedCaHoc" value="4-6" id="ca2" />
+                <label class="form-check-label" for="ca2">4-6 (9h-11h)</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="SelectedCaHoc" value="7-9" id="ca3" />
+                <label class="form-check-label" for="ca3">7-9 (13h-15h)</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="SelectedCaHoc" value="10-12" id="ca4" />
+                <label class="form-check-label" for="ca4">10-12 (15h-17h)</label>
+            </div>
+
+            <!-- hiển thị lỗi cho SelectedCaHoc (server-side sẽ dùng ModelState.AddModelError("SelectedCaHoc", "...")) -->
+            <span class="text-danger" data-valmsg-for="SelectedCaHoc" data-valmsg-replace="true"></span>
         </div>
 
-        <div class="form-group">
-            <input type="submit" value="Tạo mới" class="btn btn-primary" />
+        <!-- Nút submit -->
+        <div class="form-group" style="margin-top:12px;">
+            <input type="submit" name="action" value="Xác nhận" class="btn btn-primary" />
+            <!--<input type="submit" name="action" value="Lưu và thêm tiếp" class="btn btn-secondary" style="margin-left:12px;" />-->
         </div>
     </form>
 
@@ -105,4 +147,65 @@
     @{
         await Html.RenderPartialAsync("_ValidationScriptsPartial");
     }
+
+    <script>
+        (function(){
+            var lopSelect = document.getElementById('MaLopHoc');
+            var ngayInput = document.getElementById('NgayHoc');
+            var caContainer = document.getElementById('CaHocContainer');
+
+            // Khi đổi lớp
+            lopSelect && lopSelect.addEventListener('change', function(){
+                var opt = this.selectedOptions[0];
+                if (!opt || !opt.value) {
+                    ngayInput.disabled = true;
+                    ngayInput.value = '';
+                    caContainer.style.display = 'none';
+                    return;
+                }
+
+                var start = opt.getAttribute('data-start');
+                var end = opt.getAttribute('data-end');
+
+                ngayInput.disabled = false;
+                if (start) ngayInput.min = start;
+                if (end) ngayInput.max = end;
+
+                // reset ngày và ẩn ca
+                ngayInput.value = '';
+                caContainer.style.display = 'none';
+            });
+
+            // Khi chọn ngày
+            ngayInput && ngayInput.addEventListener('change', function(){
+                if (this.value) {
+                    // Có thể thêm kiểm tra ngày nằm trong min/max ở client nữa
+                    caContainer.style.display = 'block';
+                } else {
+                    caContainer.style.display = 'none';
+                }
+            });
+
+            // Nếu view trả về có sẵn MaLopHoc/NgayHoc (ví dụ "Lưu và thêm tiếp" giữ lại), bật UI tương ứng:
+            (function initFromModel(){
+                try {
+                    var preSelected = document.querySelector('#MaLopHoc option[selected]');
+                    // Thay vì selected attribute, Razor có thể set value trên select; ta check value:
+                    if (lopSelect && lopSelect.value) {
+                        var opt = lopSelect.selectedOptions[0];
+                        if (opt) {
+                            var start = opt.getAttribute('data-start');
+                            var end = opt.getAttribute('data-end');
+                            ngayInput.disabled = false;
+                            if (start) ngayInput.min = start;
+                            if (end) ngayInput.max = end;
+                        }
+                    }
+                    if (ngayInput && ngayInput.value) {
+                        caContainer.style.display = 'block';
+                    }
+                } catch(e) { /* ignore */ }
+            })();
+        })();
+    </script>
 }
