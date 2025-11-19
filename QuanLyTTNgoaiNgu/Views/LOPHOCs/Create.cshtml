@@ -108,15 +108,18 @@
 
     <div class="mb-3">
         <label asp-for="NgayBatDau" class="form-label"></label>
-        <input asp-for="NgayBatDau" type="date" class="form-control" />
+        <input asp-for="NgayBatDau" id="NgayBatDau" type="date" class="form-control"
+               min="@DateTime.Now.ToString("yyyy-MM-dd")" />
         <span asp-validation-for="NgayBatDau" class="text-danger"></span>
     </div>
 
     <div class="mb-3">
         <label asp-for="NgayKetThuc" class="form-label"></label>
-        <input asp-for="NgayKetThuc" type="date" class="form-control" />
+        <input asp-for="NgayKetThuc" id="NgayKetThuc" type="date" class="form-control"
+               min="@((Model?.NgayBatDau ?? DateTime.Now).AddDays(1).ToString("yyyy-MM-dd"))" />
         <span asp-validation-for="NgayKetThuc" class="text-danger"></span>
     </div>
+
 
     <div class="mb-3">
         <label asp-for="MaKhoaHoc" class="form-label">Khóa học</label>
@@ -126,13 +129,9 @@
         <span asp-validation-for="MaKhoaHoc" class="text-danger"></span>
     </div>
 
-    <div class="mb-3">
-        <label asp-for="MaGiangVien" class="form-label">Giảng viên</label>
-        <select asp-for="MaGiangVien" class="form-select" asp-items="ViewBag.MaGiangVien">
-            <option value="">-- Chọn giảng viên --</option>
-        </select>
-        <span asp-validation-for="MaGiangVien" class="text-danger"></span>
-    </div>
+    <!-- Giữ ngầm MaGiangVien = 1 -->
+    <input asp-for="MaGiangVien" type="hidden" value="1" />
+
 
     <button type="submit" class="btn btn-success">Tạo mới</button>
     <a asp-action="Index" class="btn btn-secondary ms-2">Hủy</a>
@@ -140,4 +139,42 @@
 
 @section Scripts {
     @await Html.PartialAsync("_ValidationScriptsPartial")
+
+    <script>
+        (function () {
+            const start = document.getElementById('NgayBatDau');
+            const end = document.getElementById('NgayKetThuc');
+
+            const pad = n => n.toString().padStart(2, '0');
+            function isoDate(d) {
+                return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+            }
+
+            const today = new Date();
+            start.min = isoDate(today);
+
+            function updateEndMin() {
+                let base;
+                if (start.value) {
+                    base = new Date(start.value);
+                } else {
+                    base = new Date();
+                }
+                base.setDate(base.getDate() + 1); // phải sau => +1
+                const minStr = isoDate(base);
+                end.min = minStr;
+
+                if (end.value) {
+                    const cur = new Date(end.value);
+                    const minDate = new Date(minStr);
+                    if (cur <= minDate) {
+                        end.value = '';
+                    }
+                }
+            }
+
+            updateEndMin();
+            start.addEventListener('change', updateEndMin);
+        })();
+    </script>
 }

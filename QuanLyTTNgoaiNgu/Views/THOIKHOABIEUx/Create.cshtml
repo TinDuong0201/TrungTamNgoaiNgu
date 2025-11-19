@@ -127,14 +127,14 @@
                 <label class="form-check-label" for="ca4">10-12 (15h-17h)</label>
             </div>
 
-            <!-- hiển thị lỗi cho SelectedCaHoc (server-side sẽ dùng ModelState.AddModelError("SelectedCaHoc", "...")) -->
+             
             <span class="text-danger" data-valmsg-for="SelectedCaHoc" data-valmsg-replace="true"></span>
         </div>
 
         <!-- Nút submit -->
         <div class="form-group" style="margin-top:12px;">
             <input type="submit" name="action" value="Xác nhận" class="btn btn-primary" />
-            <!--<input type="submit" name="action" value="Lưu và thêm tiếp" class="btn btn-secondary" style="margin-left:12px;" />-->
+            <input type="submit" name="action" value="Lưu và thêm tiếp" class="btn btn-secondary" />
         </div>
     </form>
 
@@ -207,5 +207,21 @@
                 } catch(e) { /* ignore */ }
             })();
         })();
+
     </script>
+    <script>
+        const usedDates = @Html.Raw(Newtonsoft.Json.JsonConvert.SerializeObject(ViewBag.DatesUsed));
+
+        document.addEventListener("DOMContentLoaded", function () {
+            const inputDate = document.getElementById("NgayHoc");
+
+            inputDate.addEventListener("input", function () {
+                if (usedDates.includes(this.value)) {
+                    alert("Ngày này đã có lịch học! Vui lòng chọn ngày khác.");
+                    this.value = "";
+                }
+            });
+        });
+    </script>
+
 }
