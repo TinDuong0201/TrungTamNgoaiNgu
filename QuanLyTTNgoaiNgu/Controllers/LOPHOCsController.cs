@@ -39,39 +39,37 @@ namespace QuanLyTTNgoaiNgu.Controllers
             if (!_context.KHOAHOC.Any() || !_context.GIANGVIEN.Any())
             {
                 ViewBag.Error = "⚠️ Vui lòng thêm dữ liệu cho bảng Khóa học và Giảng viên trước khi tạo lớp học.";
-                return View();
+                // vẫn trả view (view sẽ hiển thị thông báo)
+                ViewData["MaKhoaHoc"] = new SelectList(_context.KHOAHOC, "MaKhoaHoc", "TenKhoaHoc");
+                ViewData["MaGiangVien"] = new SelectList(_context.GIANGVIEN, "MaGiangVien", "HoTen");
+                return View(new LOPHOC());
             }
 
             ViewBag.MaKhoaHoc = new SelectList(_context.KHOAHOC, "MaKhoaHoc", "TenKhoaHoc");
-            // không cần truyền ViewBag.MaGiangVien nữa nếu không dùng select ở view
-            var model = new LOPHOC
-            {
-                MaGiangVien = 1 // gán mặc định 1
-            };
-            return View(model);
+            // Mặc định không ép MaGiangVien = 1 nữa — để người dùng chọn
+            ViewData["MaGiangVien"] = new SelectList(_context.GIANGVIEN, "MaGiangVien", "HoTen");
+            return View(new LOPHOC());
         }
 
-
-        //POST: LOPHOCs/Create
+        // POST: LOPHOCs/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(
-    [Bind("TenLopHoc,SLHocVienToiDa,NgayBatDau,NgayKetThuc,MaKhoaHoc,MaGiangVien")] LOPHOC model)
+            [Bind("TenLopHoc,SLHocVienToiDa,NgayBatDau,NgayKetThuc,MaKhoaHoc,MaGiangVien")] LOPHOC model)
         {
+            // server-side: nếu user chưa chọn giảng viên (0) -> lỗi
             if (model.MaGiangVien == 0)
             {
-                model.MaGiangVien = 1;
+                ModelState.AddModelError(nameof(model.MaGiangVien), "❌ Vui lòng chọn giảng viên cho lớp học.");
             }
 
             // --- Kiểm tra binding: nếu client để trống date thì ModelState sẽ có lỗi
             if (ModelState.ContainsKey(nameof(model.NgayBatDau)) && ModelState[nameof(model.NgayBatDau)].Errors.Count > 0)
             {
-                // giữ thông điệp thân thiện
                 ModelState.AddModelError(nameof(model.NgayBatDau), "❌ Ngày bắt đầu là bắt buộc.");
             }
             else
             {
-                // nếu binding ok -> kiểm tra giá trị (so sánh phần Date)
                 if (model.NgayBatDau.Date < DateTime.Today)
                 {
                     ModelState.AddModelError(nameof(model.NgayBatDau), "❌ Ngày bắt đầu phải từ ngày hiện tại trở đi.");
@@ -84,16 +82,32 @@ namespace QuanLyTTNgoaiNgu.Controllers
             }
             else
             {
-                // nếu binding ok -> kiểm tra ngày kết thúc > ngày bắt đầu
                 if (model.NgayKetThuc.Date <= model.NgayBatDau.Date)
                 {
                     ModelState.AddModelError(nameof(model.NgayKetThuc), "❌ Ngày kết thúc phải sau ngày bắt đầu.");
                 }
             }
 
+            // Nếu các validation ngày ok và user đã chọn giảng viên -> kiểm tra giảng viên có rảnh không
             if (!ModelState.IsValid)
             {
                 ViewBag.MaKhoaHoc = new SelectList(_context.KHOAHOC, "MaKhoaHoc", "TenKhoaHoc", model.MaKhoaHoc);
+                ViewData["MaGiangVien"] = new SelectList(_context.GIANGVIEN, "MaGiangVien", "HoTen", model.MaGiangVien);
+                return View(model);
+            }
+
+            // Server-side kiểm tra trùng lịch (nếu giảng viên đã có lớp overlap với khoảng thời gian mới thì báo lỗi)
+            var conflict = await _context.LOPHOC.AnyAsync(l =>
+                l.MaGiangVien == model.MaGiangVien
+                && l.NgayBatDau <= model.NgayKetThuc
+                && l.NgayKetThuc >= model.NgayBatDau
+            );
+
+            if (conflict)
+            {
+                ModelState.AddModelError(nameof(model.MaGiangVien), "❌ Giảng viên này đã bận trong khoảng thời gian đã chọn. Vui lòng chọn giảng viên khác.");
+                ViewBag.MaKhoaHoc = new SelectList(_context.KHOAHOC, "MaKhoaHoc", "TenKhoaHoc", model.MaKhoaHoc);
+                ViewData["MaGiangVien"] = new SelectList(_context.GIANGVIEN, "MaGiangVien", "HoTen", model.MaGiangVien);
                 return View(model);
             }
 
@@ -107,10 +121,40 @@ namespace QuanLyTTNgoaiNgu.Controllers
             {
                 ModelState.AddModelError("", "❌ Lỗi lưu dữ liệu: " + ex.Message);
                 ViewBag.MaKhoaHoc = new SelectList(_context.KHOAHOC, "MaKhoaHoc", "TenKhoaHoc", model.MaKhoaHoc);
+                ViewData["MaGiangVien"] = new SelectList(_context.GIANGVIEN, "MaGiangVien", "HoTen", model.MaGiangVien);
                 return View(model);
             }
         }
 
+        // New: API endpoint để trả về danh sách giảng viên "rảnh" trong khoảng start..end
+        // gọi bằng GET: /LOPHOCs/AvailableGiangVien?start=2025-11-25&end=2025-12-01
+        [HttpGet]
+        public async Task<JsonResult> AvailableGiangVien(string start, string end)
+        {
+            if (!DateTime.TryParse(start, out var s) || !DateTime.TryParse(end, out var e))
+            {
+                return Json(new { success = false, message = "Ngày không hợp lệ." });
+            }
+
+            if (s.Date > e.Date)
+            {
+                return Json(new { success = false, message = "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc." });
+            }
+
+            // Tìm giảng viên đang bận (có lớp overlap)
+            var busyGiangVienIds = await _context.LOPHOC
+                .Where(l => l.NgayBatDau <= e && l.NgayKetThuc >= s)
+                .Select(l => l.MaGiangVien)
+                .Distinct()
+                .ToListAsync();
+
+            var available = await _context.GIANGVIEN
+                .Where(g => !busyGiangVienIds.Contains(g.MaGiangVien))
+                .Select(g => new { id = g.MaGiangVien, text = g.HoTen })
+                .ToListAsync();
+
+            return Json(new { success = true, items = available });
+        }
 
 
         // GET: LOPHOCs/Edit/5

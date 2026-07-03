@@ -60,11 +60,13 @@
 }
 
 <h2>@ViewData["Title"]</h2>
+
 @if (ViewBag.Error != null)
 {
     <div class="alert alert-warning">@ViewBag.Error</div>
 }
 
+@* Hiện validation summary nếu có lỗi *@
 @if (!ViewData.ModelState.IsValid)
 {
     <div class="alert alert-danger">
@@ -79,20 +81,8 @@
 
 @Html.ValidationSummary(true, "", new { @class = "alert alert-danger" })
 
-<form asp-action="Create" method="post">
+<form asp-action="Create" method="post" id="createForm" novalidate>
     @Html.AntiForgeryToken()
-    @if (!ViewData.ModelState.IsValid)
-    {
-        <div class="alert alert-danger">
-            <ul>
-                @foreach (var error in ViewData.ModelState.Values.SelectMany(v => v.Errors))
-                {
-                    <li>@error.ErrorMessage</li>
-                }
-            </ul>
-        </div>
-    }
-
 
     <div class="mb-3">
         <label asp-for="TenLopHoc" class="form-label"></label>
@@ -120,7 +110,6 @@
         <span asp-validation-for="NgayKetThuc" class="text-danger"></span>
     </div>
 
-
     <div class="mb-3">
         <label asp-for="MaKhoaHoc" class="form-label">Khóa học</label>
         <select asp-for="MaKhoaHoc" class="form-select" asp-items="ViewBag.MaKhoaHoc">
@@ -129,11 +118,17 @@
         <span asp-validation-for="MaKhoaHoc" class="text-danger"></span>
     </div>
 
-    <!-- Giữ ngầm MaGiangVien = 1 -->
-    <input asp-for="MaGiangVien" type="hidden" value="1" />
+    <div class="mb-3">
+        <label asp-for="MaGiangVien" class="form-label">Giảng viên</label>
+        @* Ban đầu dùng SelectList từ ViewData (controller đã set ViewData["MaGiangVien"]) *@
+        <select asp-for="MaGiangVien" class="form-select" id="MaGiangVien" asp-items="@(ViewData["MaGiangVien"] as SelectList)">
+            <option value="">-- Chọn giảng viên --</option>
+        </select>
+        <span asp-validation-for="MaGiangVien" class="text-danger"></span>
+        <div id="gvHelp" class="form-text">Chọn Ngày bắt đầu và Ngày kết thúc để lọc giảng viên rảnh.</div>
+    </div>
 
-
-    <button type="submit" class="btn btn-success">Tạo mới</button>
+    <button type="submit" class="btn btn-success" id="btnSubmit">Tạo mới</button>
     <a asp-action="Index" class="btn btn-secondary ms-2">Hủy</a>
 </form>
 
@@ -144,6 +139,12 @@
         (function () {
             const start = document.getElementById('NgayBatDau');
             const end = document.getElementById('NgayKetThuc');
+            const gvSelect = document.getElementById('MaGiangVien');
+            const gvHelp = document.getElementById('gvHelp');
+            const submitBtn = document.getElementById('btnSubmit');
+
+            // Url action cho endpoint AvailableGiangVien
+            const availUrl = '@Url.Action("AvailableGiangVien", "LOPHOCs")';
 
             const pad = n => n.toString().padStart(2, '0');
             function isoDate(d) {
@@ -151,16 +152,18 @@
             }
 
             const today = new Date();
-            start.min = isoDate(today);
+            // đặt min cho start
+            if (start) start.min = isoDate(today);
 
             function updateEndMin() {
+                if (!start || !end) return;
                 let base;
                 if (start.value) {
                     base = new Date(start.value);
                 } else {
                     base = new Date();
                 }
-                base.setDate(base.getDate() + 1); // phải sau => +1
+                base.setDate(base.getDate() + 1); // end phải sau start
                 const minStr = isoDate(base);
                 end.min = minStr;
 
@@ -173,8 +176,76 @@
                 }
             }
 
+            async function fetchAvailableGiangVien() {
+                if (!gvSelect) return;
+                // nếu chưa chọn đủ ngày, giữ nguyên options hiện tại (do controller đã render danh sách tất cả)
+                if (!start.value || !end.value) {
+                    gvHelp.textContent = "Chọn Ngày bắt đầu và Ngày kết thúc để lọc giảng viên rảnh.";
+                    // nếu không có lựa chọn, bật submit (server sẽ validate)
+                    submitBtn.disabled = false;
+                    return;
+                }
+
+                gvHelp.textContent = "Đang kiểm tra giảng viên rảnh...";
+
+                try {
+                    const url = `${availUrl}?start=${encodeURIComponent(start.value)}&end=${encodeURIComponent(end.value)}`;
+                    const resp = await fetch(url);
+                    const data = await resp.json();
+
+                    if (!data.success) {
+                        gvHelp.textContent = data.message || "Không lấy được dữ liệu giảng viên.";
+                        // không khóa submit, server sẽ kiểm tra lại
+                        submitBtn.disabled = false;
+                        return;
+                    }
+
+                    // Xóa options hiện tại, thêm option mặc định
+                    gvSelect.innerHTML = '';
+                    const defaultOpt = document.createElement('option');
+                    defaultOpt.value = '';
+                    defaultOpt.textContent = '-- Chọn giảng viên --';
+                    gvSelect.appendChild(defaultOpt);
+
+                    if (data.items && data.items.length > 0) {
+                        data.items.forEach(i => {
+                            const opt = document.createElement('option');
+                            opt.value = i.id;
+                            opt.textContent = i.text;
+                            gvSelect.appendChild(opt);
+                        });
+                        gvHelp.textContent = `Có ${data.items.length} giảng viên rảnh trong khoảng thời gian đã chọn.`;
+                        submitBtn.disabled = false; // có người rảnh -> cho submit
+                    } else {
+                        gvHelp.textContent = "Không có giảng viên rảnh trong khoảng thời gian đã chọn.";
+                        // không có giảng viên rảnh — vẫn cho submit nhưng server sẽ trả lỗi nếu không có lựa chọn
+                        submitBtn.disabled = false;
+                    }
+                } catch (err) {
+                    console.error(err);
+                    gvHelp.textContent = "Lỗi khi lấy dữ liệu giảng viên.";
+                    submitBtn.disabled = false;
+                }
+            }
+
             updateEndMin();
-            start.addEventListener('change', updateEndMin);
+
+            if (start) {
+                start.addEventListener('change', function () {
+                    updateEndMin();
+                    fetchAvailableGiangVien();
+                });
+            }
+            if (end) {
+                end.addEventListener('change', fetchAvailableGiangVien);
+            }
+
+            // gọi 1 lần khi load nếu cả 2 có giá trị (ví dụ khi back/restore form)
+            document.addEventListener('DOMContentLoaded', function () {
+                if (start && start.value && end && end.value) {
+                    fetchAvailableGiangVien();
+                }
+            });
         })();
     </script>
 }
